@@ -5,6 +5,7 @@ from an HTTP Request node. Uses an LLM when one is configured, otherwise keyword
 import json, os, re
 from typing import Literal, Optional
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Request Router")
@@ -41,7 +42,7 @@ def by_rules(text: str) -> Out:
     return Out(category=cat, priority="high" if high else "normal", reply_draft=replies[cat], source="rules")
 
 def by_llm(text: str) -> Optional[Out]:
-    provider = os.environ.get("ROUTER_LLM_PROVIDER")
+    provider = os.environ.get("ROUTER_LLM_PROVIDER") or ("gemini" if os.environ.get("GEMINI_API_KEY") else None)
     if not provider:
         return None
     from llm import chat_json  # optional dependency, see README
@@ -56,6 +57,17 @@ def by_llm(text: str) -> Optional[Out]:
 @app.post("/route", response_model=Out)
 def route(body: In):
     return by_llm(body.message) or by_rules(body.message)
+
+PAGE = """<!doctype html><title>Request Router</title><body style="font-family:sans-serif;max-width:640px;margin:2em auto">
+<h2>Request Router (live Gemini free tier)</h2><p>Type a customer message. Returns category, priority, reply draft.</p>
+<textarea id=m rows=4 style="width:100%">I was charged twice for my invoice, please refund urgently</textarea><br>
+<button onclick="go()">Route</button><pre id=o></pre>
+<script>async function go(){const r=await fetch('/route',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:m.value})});o.textContent=JSON.stringify(await r.json(),null,2)}</script>
+<p><a href="/docs">API docs</a></p></body>"""
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return PAGE
 
 @app.get("/health")
 def health():
